@@ -1,5 +1,4 @@
 name: ML-B3 Rev3 firmware build
-
 on:
   push:
     branches: [master]
@@ -8,10 +7,8 @@ on:
       - ".gitmodules"
       - ".github/workflows/ml-b3-firmware.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,12 +17,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
         with:
           version: "1.1.1"
-
       - name: Install ESP32 core and Arduino libraries
         run: |
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
@@ -33,7 +28,6 @@ jobs:
           arduino-cli core install esp32:esp32@2.0.17
           arduino-cli lib update-index
           arduino-cli lib install "ADebouncer@1.1.0" "RemoteXY@3.1.10"
-
       - name: Restore TFT_eSPI 2.5.43
         run: |
           cp Arduino/libraries/TFT_eSPI/User_Setup.h /tmp/User_Setup.h
@@ -41,15 +35,13 @@ jobs:
           mkdir -p Arduino/libraries/TFT_eSPI
           cp -a /tmp/TFT_eSPI/. Arduino/libraries/TFT_eSPI/
           cp /tmp/User_Setup.h Arduino/libraries/TFT_eSPI/User_Setup.h
-
       - name: Show selected board configuration
         run: arduino-cli board details --fqbn "esp32:esp32:esp32s3"
-
       - name: Compile original Rev3 firmware for ESP32-S3-WROOM-1-N8R8
         run: |
           mkdir -p dist build
           arduino-cli compile \
-            --fqbn "esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,FlashMode=qio,FlashFreq=80,CPUFreq=240" \
+            --fqbn "esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,FlashMode=qio,CPUFreq=240" \
             --libraries Arduino/libraries \
             --build-path build \
             --output-dir dist \
@@ -62,7 +54,7 @@ jobs:
           cat > dist/PROGRAMMING.txt <<'EOF2'
           Target module: ESP32-S3-WROOM-1-N8R8
           Arduino FQBN: esp32:esp32:esp32s3
-          Flash: 8 MB, QIO, 80 MHz
+          Flash: 8 MB, QIO, board-core default frequency
           PSRAM: 8 MB, OPI
           CPU: 240 MHz
           Partition scheme: default_8MB
@@ -75,7 +67,6 @@ jobs:
           This build has not been flashed or functionally tested on hardware.
           EOF2
           sha256sum dist/*.bin > dist/SHA256SUMS.txt
-
       - name: Upload firmware binaries and programming parameters
         uses: actions/upload-artifact@v4
         with:
