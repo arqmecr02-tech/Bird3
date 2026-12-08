@@ -50,14 +50,14 @@ jobs:
           find dist -type f -name "*.bin" -print
           test -n "$(find dist -type f -name 'Bird3Arduino.ino.bin' -print -quit)"
           test -n "$(find dist -type f -iname '*bootloader*.bin' -print -quit)"
-          test -n "$(find dist -type f -name 'partitions.bin' -print -quit)"
+          test -n "$(find dist -type f -iname '*partitions*.bin' -print -quit)"
           cat > dist/PROGRAMMING.txt <<'EOF2'
           Target module: ESP32-S3-WROOM-1-N8R8
           Arduino FQBN: esp32:esp32:esp32s3
-          Flash: 8 MB, QIO, board-core default frequency
+          Flash: 8 MB, QIO 80 MHz (selected by FlashMode=qio)
           PSRAM: 8 MB, OPI
           CPU: 240 MHz
-          Partition scheme: default_8MB
+          Partition scheme: default_8MB (8 MB flash, 3 MB APP/1.5 MB SPIFFS)
           Arduino-ESP32 core: 2.0.17
           Firmware source: original repository sketch; no source or PCB design changes
           Bootloader offset: 0x0000
