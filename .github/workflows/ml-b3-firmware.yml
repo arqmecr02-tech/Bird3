@@ -24,7 +24,7 @@ jobs:
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
         with:
-          cli-version: "1.1.1"
+          version: "1.1.1"
 
       - name: Install ESP32 core and Arduino libraries
         run: |
@@ -37,7 +37,7 @@ jobs:
       - name: Restore TFT_eSPI 2.5.43
         run: |
           cp Arduino/libraries/TFT_eSPI/User_Setup.h /tmp/User_Setup.h
-          git clone --depth 1 --branch v2.5.43 https://github.com/Bodmer/TFT_eSPI.git /tmp/TFT_eSPI
+          git clone --depth 1 --branch V2.5.43 https://github.com/Bodmer/TFT_eSPI.git /tmp/TFT_eSPI
           mkdir -p Arduino/libraries/TFT_eSPI
           cp -a /tmp/TFT_eSPI/. Arduino/libraries/TFT_eSPI/
           cp /tmp/User_Setup.h Arduino/libraries/TFT_eSPI/User_Setup.h
