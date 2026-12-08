@@ -1,0 +1,85 @@
+name: ML-B3 Rev3 firmware build
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "Arduino/**"
+      - ".gitmodules"
+      - ".github/workflows/ml-b3-firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+        with:
+          cli-version: "1.1.1"
+
+      - name: Install ESP32 core and Arduino libraries
+        run: |
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
+          arduino-cli lib update-index
+          arduino-cli lib install "ADebouncer@1.1.0" "RemoteXY@3.1.10"
+
+      - name: Restore TFT_eSPI 2.5.43
+        run: |
+          cp Arduino/libraries/TFT_eSPI/User_Setup.h /tmp/User_Setup.h
+          git clone --depth 1 --branch v2.5.43 https://github.com/Bodmer/TFT_eSPI.git /tmp/TFT_eSPI
+          mkdir -p Arduino/libraries/TFT_eSPI
+          cp -a /tmp/TFT_eSPI/. Arduino/libraries/TFT_eSPI/
+          cp /tmp/User_Setup.h Arduino/libraries/TFT_eSPI/User_Setup.h
+
+      - name: Show selected board configuration
+        run: arduino-cli board details --fqbn "esp32:esp32:esp32s3"
+
+      - name: Compile original Rev3 firmware for ESP32-S3-WROOM-1-N8R8
+        run: |
+          mkdir -p dist build
+          arduino-cli compile \
+            --fqbn "esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,FlashMode=qio,FlashFreq=80,CPUFreq=240" \
+            --libraries Arduino/libraries \
+            --build-path build \
+            --output-dir dist \
+            --export-binaries \
+            Arduino/Bird3Arduino
+          find dist -type f -name "*.bin" -print
+          test -n "$(find dist -type f -name 'Bird3Arduino.ino.bin' -print -quit)"
+          test -n "$(find dist -type f -iname '*bootloader*.bin' -print -quit)"
+          test -n "$(find dist -type f -name 'partitions.bin' -print -quit)"
+          cat > dist/PROGRAMMING.txt <<'EOF2'
+          Target module: ESP32-S3-WROOM-1-N8R8
+          Arduino FQBN: esp32:esp32:esp32s3
+          Flash: 8 MB, QIO, 80 MHz
+          PSRAM: 8 MB, OPI
+          CPU: 240 MHz
+          Partition scheme: default_8MB
+          Arduino-ESP32 core: 2.0.17
+          Firmware source: original repository sketch; no source or PCB design changes
+          Bootloader offset: 0x0000
+          Partition table offset: 0x8000
+          boot_app0 offset (if generated): 0xE000
+          Application offset: 0x10000
+          This build has not been flashed or functionally tested on hardware.
+          EOF2
+          sha256sum dist/*.bin > dist/SHA256SUMS.txt
+
+      - name: Upload firmware binaries and programming parameters
+        uses: actions/upload-artifact@v4
+        with:
+          name: ML-B3_Rev3_ESP32-S3_N8R8
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
