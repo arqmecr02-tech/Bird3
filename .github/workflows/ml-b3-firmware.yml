@@ -1,26 +1,55 @@
-name: ML-B3 Rev3 firmware build
+name: ML-B3 Rev3 firmware variants
+
 on:
   push:
+    branches: [master, "codex/**"]
+    paths:
+      - "Arduino/**"
+      - "Projects/**"
+      - ".github/workflows/ml-b3-firmware.yml"
+      - ".gitmodules"
+  pull_request:
     branches: [master]
     paths:
       - "Arduino/**"
-      - ".gitmodules"
+      - "Projects/**"
       - ".github/workflows/ml-b3-firmware.yml"
+      - ".gitmodules"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  build:
+  compile:
+    name: Compile ${{ matrix.project }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - ML-B3_Rev3_NoButton
+          - ML-B3_Rev3_Button
+    env:
+      PROJECT_DIR: Projects/${{ matrix.project }}
+      FQBN: esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,FlashMode=qio,CPUFreq=240
     steps:
       - name: Check out source and submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Unpack independent project archive
+        run: unzip -q "Projects/${{ matrix.project }}.zip" -d Projects
+
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
         with:
-          version: "1.1.1"
+          cli-version: "1.1.1"
+
+      - name: Install esptool Python dependency
+        run: python3 -m pip install --user pyserial
+
       - name: Install ESP32 core and Arduino libraries
         run: |
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
@@ -28,49 +57,60 @@ jobs:
           arduino-cli core install esp32:esp32@2.0.17
           arduino-cli lib update-index
           arduino-cli lib install "ADebouncer@1.1.0" "RemoteXY@3.1.10"
+
       - name: Restore TFT_eSPI 2.5.43
         run: |
-          cp Arduino/libraries/TFT_eSPI/User_Setup.h /tmp/User_Setup.h
+          LIB_DIR="$PROJECT_DIR/Arduino/libraries/TFT_eSPI"
+          cp "$LIB_DIR/User_Setup.h" /tmp/User_Setup.h
           git clone --depth 1 --branch V2.5.43 https://github.com/Bodmer/TFT_eSPI.git /tmp/TFT_eSPI
-          mkdir -p Arduino/libraries/TFT_eSPI
-          cp -a /tmp/TFT_eSPI/. Arduino/libraries/TFT_eSPI/
-          cp /tmp/User_Setup.h Arduino/libraries/TFT_eSPI/User_Setup.h
+          mkdir -p "$LIB_DIR"
+          cp -a /tmp/TFT_eSPI/. "$LIB_DIR/"
+          cp /tmp/User_Setup.h "$LIB_DIR/User_Setup.h"
+
       - name: Show selected board configuration
         run: arduino-cli board details --fqbn "esp32:esp32:esp32s3"
-      - name: Compile original Rev3 firmware for ESP32-S3-WROOM-1-N8R8
+
+      - name: Compile firmware for ESP32-S3-WROOM-1-N8R8
         run: |
-          mkdir -p dist build
+          TASK_DIST="dist/$PROJECT_DIR"
+          TASK_BUILD="build/$PROJECT_DIR"
+          TASK_LIBS="$PROJECT_DIR/Arduino/libraries"
+          mkdir -p "$TASK_DIST" "$TASK_BUILD"
           arduino-cli compile \
-            --fqbn "esp32:esp32:esp32s3:FlashSize=8M,PSRAM=opi,PartitionScheme=default_8MB,FlashMode=qio,CPUFreq=240" \
-            --libraries Arduino/libraries \
-            --build-path build \
-            --output-dir dist \
+            --fqbn "$FQBN" \
+            --libraries "$TASK_LIBS" \
+            --build-path "$TASK_BUILD" \
+            --output-dir "$TASK_DIST" \
             --export-binaries \
-            Arduino/Bird3Arduino
-          find dist -type f -name "*.bin" -print
-          test -n "$(find dist -type f -name 'Bird3Arduino.ino.bin' -print -quit)"
-          test -n "$(find dist -type f -iname '*bootloader*.bin' -print -quit)"
-          test -n "$(find dist -type f -iname '*partitions*.bin' -print -quit)"
-          cat > dist/PROGRAMMING.txt <<'EOF2'
+            "$PROJECT_DIR/Arduino/Bird3Arduino"
+          TASK_ARDUINO_DATA_DIR="$(arduino-cli config get directories.data)"
+          cp "$TASK_ARDUINO_DATA_DIR/packages/esp32/hardware/esp32/2.0.17/tools/partitions/boot_app0.bin" "$TASK_DIST/boot_app0.bin"
+          test -s "$TASK_DIST/Bird3Arduino.ino.bin"
+          test -s "$TASK_DIST/Bird3Arduino.ino.bootloader.bin"
+          test -s "$TASK_DIST/Bird3Arduino.ino.partitions.bin"
+          test -s "$TASK_DIST/boot_app0.bin"
+          cat > "$TASK_DIST/PROGRAMMING.txt" <<EOF2
+          Project: ${{ matrix.project }}
           Target module: ESP32-S3-WROOM-1-N8R8
-          Arduino FQBN: esp32:esp32:esp32s3
-          Flash: 8 MB, QIO 80 MHz (selected by FlashMode=qio)
-          PSRAM: 8 MB, OPI
+          Arduino CLI: 1.1.1
+          Arduino core: esp32:esp32@2.0.17
+          FQBN: $FQBN
+          Flash: 8 MB; FlashMode=qio preset at 80 MHz (esptool write parameters: dio, 80 MHz)
+          PSRAM: 8 MB OPI
           CPU: 240 MHz
-          Partition scheme: default_8MB (8 MB flash, 3 MB APP/1.5 MB SPIFFS)
-          Arduino-ESP32 core: 2.0.17
-          Firmware source: original repository sketch; no source or PCB design changes
+          Partition scheme: default_8MB
           Bootloader offset: 0x0000
           Partition table offset: 0x8000
-          boot_app0 offset (if generated): 0xE000
+          boot_app0 offset: 0xE000
           Application offset: 0x10000
-          This build has not been flashed or functionally tested on hardware.
+          Hardware functional test: not performed
           EOF2
-          sha256sum dist/*.bin > dist/SHA256SUMS.txt
+          (cd "$TASK_DIST" && sha256sum *.bin > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+
       - name: Upload firmware binaries and programming parameters
         uses: actions/upload-artifact@v4
         with:
-          name: ML-B3_Rev3_ESP32-S3_N8R8
-          path: dist/
+          name: ML-B3_${{ matrix.project }}_ESP32-S3_N8R8
+          path: dist/${{ env.PROJECT_DIR }}/
           if-no-files-found: error
           retention-days: 30
